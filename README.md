@@ -13,6 +13,16 @@ The `Code` directory contains the following python scripts:
 - `bernoulli_simulations.py` runs the Bernoulli simulations presented in Section 7.2
 - `gaussian_simulations.py` runs Gaussian simulations (not currently described in the manuscript)
 - `pgd_time.py` times the convex UI-TS against the LCB method, as described in Section C.4
+- `convexity_cost_simulation.py` compares the stopping times of the convexifying S1 bets (and S2) of the convexity
+  note with AGRAPA bet separately at every intersection null (via `banded_uits`), all with round-robin selection.
+  It writes `Results/convexity_cost_results.csv` and `Results/convexity_cost_summary.csv`
+- `convexity_cost_plot.py` plots those results (mean stopping time by mu, one panel per distribution and gap) to
+  `Results/convexity_cost_stopping_times.pdf` (all three methods) and `Results/convexity_cost_stopping_times_agrapa.pdf`
+  (AGRAPA at every null and S2 only), each also as `.png`
+- `convexity_timing.py` times the water-filling UI-TS (S1) and banded AGRAPA as functions of the number of strata K
+  and the draws per stratum N. It writes `Results/convexity_timing_results.csv` and `Results/convexity_timing_output.txt`
+- `convexity_diagnostics/` holds diagnostics that explain why S1 stops sooner than AGRAPA at every null: the minimum over
+  C costs Kelly-at-every-null bets about (K - 1)/2 nats, and costs null-free fractions very little. See its `README.md`
 - `r_plots.R` contains the R code used to generate all plots in the paper
 
 The `Results` directory contains CSV files with the simulation results
@@ -59,7 +69,13 @@ The reusable methods from the note are in `Code/utils.py`, and `uits_convexity.p
 | `FractionObjective`, `MixtureObjective` | the separable log I-TSM objectives for S1/S2 and S3 |
 | `waterfill_min(obj, w, eta_0)` | minimises a separable convex objective over C by water-filling; handles strata that never bet, where the interior-point solve in `convex_uits` can fail |
 | `growth_at`, `Allocations.greedy_kelly_hindsight` | greedy selection: UCB on the hindsight Kelly growth rate at the previous minimising null |
-| `waterfill_uits(x, N, allocation_func, strategy, ...)` | UI-TS driver with the same inputs and outputs as `convex_uits`, for strategies `"inverse"`, `"kelly_ref"`, `"taylor_ref"` and `"up"` |
+| `waterfill_uits(x, N, allocation_func, strategy, ...)` | UI-TS driver with the same inputs and outputs as `convex_uits`, for strategies `"inverse"`, `"kelly_ref"`, `"taylor_ref"` and `"up"`. The reference null is `(eta_0, ..., eta_0)` until every stratum has `n_burn` draws (default 2), then the previous minimizer |
 
 Everything else in `utils.py` is unchanged, except for the predictability fix to `Bets.universal_portfolio` described
-above.
+above, and two changes to `banded_uits`:
+
+- A new `running_max` argument. Its default, `True`, keeps the old behavior: the running maximum is taken inside the
+  minimum over etas. `False` returns the raw `min_eta M_t(eta)`, which is the convention of `waterfill_uits`.
+- The minimum over each band is taken over all of its vertices, not just the first two. Bands from
+  `construct_eta_bands` (K = 2) give the same results as before. For K > 2, a band can be any polytope in C, given by
+  its vertices, such as the triangles that `convexity_timing.py` uses for K = 3.

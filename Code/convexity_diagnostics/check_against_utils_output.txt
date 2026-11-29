@@ -1,0 +1,9 @@
+1. closed-form Kelly fraction vs kelly_fraction: max |difference| = 6.7e-16
+2. grapa: max |difference| in the log-terms = 1.3e-15
+2. agrapa: max |difference| in the log-terms = 0.0e+00
+3. (0.45, 0.65), 10 reps: S1 grid vs waterfill_uits: max |difference| = 0.083; stopping times (grid, waterfill) [(554, 554), (589, 589), (None, None), (557, 557), (None, None), (318, 317), (1465, 1466), (None, None), (1103, 1100), (76, 76)]
+4. (0.45, 0.65), 3 reps: AGRAPA grid vs banded_uits: max |difference| = 0.265; stopping times (grid, banded) [(632, 633), (None, None), (None, None)]
+3. (0.55, 0.55), 10 reps: S1 grid vs waterfill_uits: max |difference| = 0.097; stopping times (grid, waterfill) [(1433, 1433), (None, None), (660, 660), (None, None), (467, 467), (714, 711), (None, None), (1071, 1070), (931, 931), (None, None)]
+4. (0.55, 0.55), 3 reps: AGRAPA grid vs banded_uits: max |difference| = 0.260; stopping times (grid, banded) [(None, None), (None, None), (425, 663)]
+3. (0.50, 0.70), 10 reps: S1 grid vs waterfill_uits: max |difference| = 0.086; stopping times (grid, waterfill) [(391, 391), (252, 252), (216, 216), (420, 420), (339, 339), (621, 621), (310, 310), (22, 22), (242, 242), (405, 406)]
+4. (0.50, 0.70), 3 reps: AGRAPA grid vs banded_uits: max |difference| = 0.353; stopping times (grid, banded) [(445, 446), (252, 252), (232, 237)]

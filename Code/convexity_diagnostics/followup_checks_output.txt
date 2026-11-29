@@ -1,0 +1,32 @@
+A. mean squared error of the fraction (vs the oracle c*), by draw number j in the stratum:
+   S1 at the lagged minimizer vs the predictable Kelly fraction at the true eta*
+              mse_s1_1-50  mse_grapa_1-50  mse_s1_50-500  mse_grapa_50-500  mse_s1_500-2000  mse_grapa_500-2000
+design                                                                                                         
+(0.45, 0.65)      0.03662         0.04407        0.00246           0.00441          0.00047             0.00089
+(0.50, 0.70)      0.03835         0.04736        0.00319           0.00535          0.00054             0.00102
+(0.55, 0.55)      0.03472         0.04119        0.00232           0.00417          0.00044             0.00094
+
+B. S1 mean stopping time by burn-in (reference (eta_0, eta_0) until every stratum has n_burn draws)
+n_burn            0       2       5       10      25
+design                                              
+(0.45, 0.65)  1249.8  1249.8  1267.1  1264.0  1377.8
+(0.50, 0.70)   291.6   291.6   301.7   312.5   343.1
+(0.55, 0.55)  1333.3  1333.3  1352.0  1381.7  1458.9
+   paired differences from n_burn = 0 (mean +/- SE):
+                    2 - 0          5 - 0         10 - 0          25 - 0
+design                                                                 
+(0.45, 0.65)  0.0 +/- 0.0  17.2 +/- 16.6  14.1 +/- 19.4  128.0 +/- 24.4
+(0.50, 0.70)  0.0 +/- 0.0   10.1 +/- 4.0   20.9 +/- 7.4    51.4 +/- 8.5
+(0.55, 0.55)  0.0 +/- 0.0  18.8 +/- 17.5  48.5 +/- 20.0  125.6 +/- 25.2
+
+K = 3 design (0.55, 0.55, 0.55): eta* = (0.5, 0.5, 0.5), gamma* = 0.00501
+
+K = 3 design (0.45, 0.55, 0.65): eta* = (0.4, 0.5, 0.6), gamma* = 0.00515
+
+C. K = 3 oracle price of the minimum, log M_t(eta*) - min_C log M_t (nats); Wilks prediction for Kelly everywhere: (K - 1)/2 = 1
+                                    pen_300  pen_1500  pen_3000  pen_6000
+design             method                                                
+(0.45, 0.55, 0.65) oracle_kelly       1.030     1.102     1.019     0.989
+                   oracle_nullfree    0.054     0.067     0.080     0.105
+(0.55, 0.55, 0.55) oracle_kelly       0.915     0.864     0.862     0.946
+                   oracle_nullfree    0.044     0.038     0.037     0.039
