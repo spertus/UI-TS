@@ -1261,7 +1261,7 @@ def construct_eta_bands(eta_0, N, n_bands = 100):
     return etas
 
 
-def banded_uits(x, N, etas, lam_func, allocation_func = Allocations.proportional_round_robin, log = True, WOR = False, verbose = False):
+def banded_uits(x, N, etas, lam_func, allocation_func = Allocations.proportional_round_robin, log = True, WOR = False, verbose = False, running_max = True):
     '''
     compute a product UI-TS by minimizing product I-TSMs along a grid of etas (the "band" method)
 
@@ -1271,8 +1271,12 @@ def banded_uits(x, N, etas, lam_func, allocation_func = Allocations.proportional
             the data sampled from each stratum
         N: length-K list of ints
             the size of each stratum
-        etas: list of 2-tuples, each with etas to test and etas to construct bets / allocations
-            intersection nulls over which the minimum will be taken
+        etas: list of [vertices, centroid] pairs, as returned by construct_eta_bands
+            each pair is one band: vertices is a tuple of intersection nulls (the two endpoints of a band along C when
+            K = 2; for K > 2, the vertices of any polytope in C, e.g., a simplex) and centroid is the null used for
+            adaptive selections. The bets use the componentwise maximum of the vertices, so they are valid at every
+            null in the band, and the minimum over the band is taken at its vertices, which is exact because the log
+            I-TSM with fixed bets is concave in eta. The bands should cover C
         lam_func: callable, a function from class Bets OR a list of functions, one for each stratum
             the function for setting the bets (lambda_{ki}) for each stratum / time
         allocation_func: callable, a function from the Allocations class
@@ -1281,6 +1285,12 @@ def banded_uits(x, N, etas, lam_func, allocation_func = Allocations.proportional
             return the log UI-TS if true, otherwise return on original scale
         WOR: Boolean
             should the intersection martingales be computed under sampling without replacement
+        running_max: Boolean
+            if True (the default), take the running maximum of each band-endpoint I-TSM before minimizing, giving
+            min_eta max_{j <= t} M_j(eta); if False, return the raw min_eta M_t(eta), whose running maximum
+            max_{j <= t} min_eta M_j(eta) is the convention of waterfill_uits(running_max = "outer").
+            Only affects the non-greedy allocations: with Allocations.greedy_kelly the I-TSMs are only evaluated at
+            the current time, so no running maximum is taken either way
     Returns
     ----------
         the value of a union-intersection martingale using all data x
@@ -1328,11 +1338,8 @@ def banded_uits(x, N, etas, lam_func, allocation_func = Allocations.proportional
             running_T_k[next_k] += 1
             T_k[t,:] = running_T_k
             for i in np.arange(len(etas)):
-                itsm_1 = intersection_mart(x = x, N = N, eta = etas[i][0][0], lam = bets[i], T_k = T_k[0:(t+1),:],
-                        combine = "product", log = log, WOR = WOR, last = True)
-                itsm_2 = intersection_mart(x = x, N = N, eta = etas[i][0][1], lam = bets[i], T_k = T_k[0:(t+1),:],
-                        combine = "product", log = log, WOR = WOR, last = True)
-                obj[i,t] = min(itsm_1, itsm_2)
+                obj[i,t] = min(intersection_mart(x = x, N = N, eta = vertex, lam = bets[i], T_k = T_k[0:(t+1),:],
+                        combine = "product", log = log, WOR = WOR, last = True) for vertex in etas[i][0])
             eta_star_index = np.argmin(obj[:,t])
             eta_star = etas[eta_star_index][1] #centroid
         for i in np.arange(len(etas)):
@@ -1352,12 +1359,13 @@ def banded_uits(x, N, etas, lam_func, allocation_func = Allocations.proportional
             #adaptive selections are determined by the centroid of each band
             if allocation_func not in nonadaptive_allocations:
                 T_k_i = selector(x, N, allocation_func, centroid_eta, bets_i)
-            itsm_mat = np.zeros((np.sum(n)+1, 2))
-            #minima are evaluated at the endpoints of the band//
+            vertices = etas[i][0]
+            itsm_mat = np.zeros((np.sum(n)+1, len(vertices)))
+            #minima are evaluated at the vertices of the band (its two endpoints when K = 2),
             #one of which is the minimum over the whole band due to concavity
-            for j in np.arange(2):
-                itsm_mat[:,j] = intersection_mart(x = x, N = N, eta = etas[i][0][j], lam = bets_i, T_k = T_k_i,
-                    combine = "product", log = log, WOR = WOR)
+            for j in np.arange(len(vertices)):
+                itsm_mat[:,j] = intersection_mart(x = x, N = N, eta = vertices[j], lam = bets_i, T_k = T_k_i,
+                    combine = "product", log = log, WOR = WOR, running_max = running_max)
             obj[i,:] = np.min(itsm_mat, 1)
             sel[i,:,:] = T_k_i
 
@@ -2427,11 +2435,12 @@ def waterfill_min(obj, w, eta_0, eps=1e-6, newton_iters=40):
     return float(obj.value(eta).sum()), eta
 
 
-def waterfill_uits(x, N, allocation_func, strategy = "kelly_ref", eta_0 = 1/2, c_max = 0.9, running_max = "outer", log = True, WOR = False):
+def waterfill_uits(x, N, allocation_func, strategy = "kelly_ref", eta_0 = 1/2, c_max = 0.9, running_max = "outer", log = True, WOR = False, n_burn = 2):
     '''
     compute the UI-TS for null-free (convexifying) bets lambda_ki(eta_k) = c_ki / eta_k, minimizing over C by water-filling
-    the fraction c_ki for each draw is fixed, before the draw is used, at the minimizing intersection null of the
-    previous time; after each draw the log I-TSM is minimized over C with waterfill_min
+    the fraction c_ki for each draw is fixed, before the draw is used, at a reference null: the minimizing intersection
+    null of the previous time, or (eta_0, ..., eta_0) during the burn-in (see n_burn); after each draw the log I-TSM
+    is minimized over C with waterfill_min
     currently only works for sampling with replacement
 
     Parameters
@@ -2449,7 +2458,7 @@ def waterfill_uits(x, N, allocation_func, strategy = "kelly_ref", eta_0 = 1/2, c
         "kelly_ref": c_ki = kelly_fraction(past draws, eta_ref) at the reference null eta_ref (Bets.kelly_reference)
         "taylor_ref": c_ki = taylor_fraction(lagged mean, lagged SD, eta_ref) (Bets.taylor_reference)
         "up": the universal portfolio mixture over c with a uniform prior (Bets.universal_portfolio, up_log_mart)
-        where eta_ref is the k-th entry of the minimizing null at the time the draw is selected
+        where eta_ref is the k-th entry of the reference null at the time the draw is selected
     eta_0: double in [0,1]
         the global null mean
     c_max: double in [0,1)
@@ -2461,13 +2470,24 @@ def waterfill_uits(x, N, allocation_func, strategy = "kelly_ref", eta_0 = 1/2, c
         return UI-TS on log-scale
     WOR: Boolean
         sampling without replacement is not implemented (raises NotImplementedError if True)
+    n_burn: nonnegative int
+        burn-in: until every stratum has min(n_burn, n_k) draws, the reference null (used for the fractions and passed
+        to allocation_func) is (eta_0, ..., eta_0), which is in C for any stratum weights, instead of the previous
+        minimizer. With very sparse data the minimizer is degenerate: the first fraction in a stratum is always 0, so its
+        I-TSM is flat and water-filling pushes it to eta_k = 1e-6, and the next fraction is computed at that reference
+        null (for "kelly_ref", c_max whenever any past draw exceeds 1e-6). The default, 2, makes every stratum place a
+        data-based bet before the minimizer is used. Longer burn-ins were slower to stop in the diagnostics in
+        Code/convexity_diagnostics/, and n_burn <= 1 reproduces the behavior before the burn-in was added.
+        Strata whose fractions are still all 0 after the burn-in go back to being pushed to eta_k = 1e-6; keeping them
+        at eta_0 instead (until they bet) fails badly when a stratum mean is below eta_0, because they never bet.
+        Not used by "inverse" and "up", whose bets do not depend on a reference null, except through allocation_func
     Returns
     --------
     uits: length-(sum(n_k) + 1) np.array
         the value of the UI-TS after t = 0, 1, ..., sum(n_k) draws. Unlike convex_uits, it is also computed while some
         strata are unsampled (they cannot bet, so their null means are as small as possible), and at the final time.
     eta_stars: (sum(n_k) + 1)-by-K np.array
-        the minimizing intersection null after each draw
+        the minimizing intersection null after each draw (the reference null for the next draw, after the burn-in)
     T_k: (sum(n_k) + 1)-by-K np.array of ints
         the number of draws from each stratum after each draw
     '''
@@ -2500,20 +2520,23 @@ def waterfill_uits(x, N, allocation_func, strategy = "kelly_ref", eta_0 = 1/2, c
 
     #with no data the I-TSM is 1 for every eta (log_min[0] = 0); with every stratum flat, waterfill_min gives eta_0 * 1
     eta_stars[0,:] = waterfill_min(objective(T_k[0,:]), w, eta_0)[1]
+    burn_target = np.minimum(n_burn, n) #a stratum with fewer than n_burn samples ends its burn-in when it is exhausted
     for i in np.arange(1, n_total + 1):
-        #select next stratum, given the minimizing null at the previous time
+        #the reference null: (eta_0, ..., eta_0) during the burn-in, then the minimizing null at the previous time
+        eta_refs = np.full(K, float(eta_0)) if np.any(T_k[i-1,:] < burn_target) else eta_stars[i-1,:]
+        #select next stratum, given the reference null
         if allocation_func is Allocations.greedy_kelly:
             #greedy_kelly needs the per-draw log-growth of each stratum's TSM at that null
             if strategy == "up":
-                terms = [np.diff(_up_log_mart_path(x[k][0:T_k[i-1,k]], eta_stars[i-1,k])) for k in range(K)]
+                terms = [np.diff(_up_log_mart_path(x[k][0:T_k[i-1,k]], eta_refs[k])) for k in range(K)]
             else:
-                terms = [np.log(1 - cs[k][0:T_k[i-1,k]] + cs[k][0:T_k[i-1,k]] * x[k][0:T_k[i-1,k]] / eta_stars[i-1,k]) for k in range(K)]
+                terms = [np.log(1 - cs[k][0:T_k[i-1,k]] + cs[k][0:T_k[i-1,k]] * x[k][0:T_k[i-1,k]] / eta_refs[k]) for k in range(K)]
         else:
             terms = None
-        S_i = int(np.ravel(allocation_func(x, T_k[i-1,:], n, N, eta = eta_stars[i-1,:], lam = None, terms = terms))[0])
+        S_i = int(np.ravel(allocation_func(x, T_k[i-1,:], n, N, eta = eta_refs, lam = None, terms = terms))[0])
         #fix the fraction for the new draw at the reference null before the draw is used
         j = T_k[i-1,S_i]
-        eta_ref = eta_stars[i-1,S_i]
+        eta_ref = eta_refs[S_i]
         if strategy == "kelly_ref":
             cs[S_i][j] = kelly_fraction(x[S_i][0:j], eta_ref, c_max)
         elif strategy == "taylor_ref" and j > 0:

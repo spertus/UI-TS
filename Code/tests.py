@@ -342,6 +342,61 @@ def test_banded_uits():
     assert banded_uits(sample, N, eta_bands_100, Bets.inverse_eta, allocation_func = Allocations.greedy_kelly, WOR = True)[0][-1] >= 0
 
 
+def test_banded_uits_running_max():
+    '''
+    with running_max = False, banded_uits returns the raw minimum over band endpoints of the log I-TSM at each time
+    (checked directly for fixed bets, which do not depend on the null); the default (True) takes the running maximum
+    of each endpoint's I-TSM first, so it is never smaller
+    '''
+    rng = np.random.default_rng(37)
+    N = np.array([20, 20])
+    w = N / np.sum(N)
+    x = [rng.beta(2, 2, 20), rng.beta(3, 2, 20)]
+    bands = construct_eta_bands(eta_0 = 0.5, N = w, n_bands = 10)
+    raw = banded_uits(x, N, bands, Bets.fixed, allocation_func = Allocations.round_robin, running_max = False)[0]
+    inner = banded_uits(x, N, bands, Bets.fixed, allocation_func = Allocations.round_robin, running_max = True)[0]
+    np.testing.assert_array_equal(banded_uits(x, N, bands, Bets.fixed, allocation_func = Allocations.round_robin)[0], inner)
+    #direct computation: round robin from stratum 0, lambda = 0.75 at every null
+    endpoints = np.unique(np.vstack([np.vstack(b[0]) for b in bands]), axis = 0)
+    T_k = np.zeros((41, 2), dtype = int)
+    for t in range(1, 41):
+        T_k[t] = T_k[t-1]
+        T_k[t, (t - 1) % 2] += 1
+    log_itsm = np.array([[sum(np.sum(np.log(1 + 0.75 * (x[k][0:T_k[t, k]] - e[k]))) for k in range(2)) for e in endpoints]
+        for t in range(41)])
+    np.testing.assert_allclose(raw, log_itsm.min(1), rtol = 1e-10, atol = 1e-12)
+    np.testing.assert_allclose(inner, np.maximum.accumulate(log_itsm, axis = 0).min(1), rtol = 1e-10, atol = 1e-12)
+    assert np.all(inner >= raw - 1e-12) and np.any(inner > raw + 1e-6)
+
+
+def test_banded_uits_simplex_bands():
+    '''
+    with K = 3 strata, bands can be triangles in C: the minimum is taken over all three vertices, and the bets are
+    set at the componentwise maximum of the vertices (checked directly for AGRAPA bets)
+    '''
+    rng = np.random.default_rng(41)
+    N = np.array([1, 1, 1])
+    x = [rng.beta(3, 2, 15), rng.beta(2, 2, 15), rng.beta(4, 2, 15)]
+    triangles = [((0.6, 0.5, 0.4), (0.5, 0.6, 0.4), (0.5, 0.5, 0.5)),
+                 ((0.2, 0.5, 0.8), (0.3, 0.4, 0.8), (0.3, 0.5, 0.7))]
+    bands = [[tuple(np.array(v) for v in tri), np.mean(tri, 0)] for tri in triangles]
+    agrapa = lambda x_, e_: Bets.agrapa(x_, e_, c = 0.9)
+    obj = banded_uits(x, N, bands, agrapa, allocation_func = Allocations.round_robin, running_max = False,
+        verbose = True)[3]
+    T_k = np.zeros((46, 3), dtype = int)
+    for t in range(1, 46):
+        T_k[t] = T_k[t-1]
+        T_k[t, (t - 1) % 3] += 1
+    for i, tri in enumerate(triangles):
+        max_eta = np.max(np.array(tri), 0)
+        lam = [agrapa(x[k], max_eta[k]) for k in range(3)]
+        log_itsm = np.array([[sum(np.sum(np.log(1 + lam[k][0:T_k[t, k]] * (x[k][0:T_k[t, k]] - v[k]))) for k in range(3))
+            for v in tri] for t in range(46)])
+        np.testing.assert_allclose(obj[i], log_itsm.min(1), rtol = 1e-10, atol = 1e-12)
+        #the third vertex matters: dropping it changes the minimum at some time
+        assert np.any(log_itsm[:, 2] < log_itsm[:, 0:2].min(1) - 1e-6)
+
+
 def test_brute_force_uits():
     N = [5, 5, 5]
     sample = [np.ones(N[0])*0.5, np.ones(N[1])*0.5, np.ones(N[2])*0.5]
@@ -1062,23 +1117,41 @@ def test_waterfill_uits_strategies_and_selection():
             np.testing.assert_allclose(eta_stars @ w, 0.5, rtol = 0, atol = 1e-10)
             assert np.all(eta_stars > 0) and np.all(eta_stars <= 1)
 
-        raw, eta_stars, T_k = waterfill_uits(x, N, Allocations.round_robin, strategy = strategy, running_max = "none")
-        eta_final = eta_stars[-1]
-        log_mart = 0
-        for k in range(3):
-            #the reference null for draw j is the minimizer just before the draw was selected
-            selected_at = np.searchsorted(T_k[:,k], np.arange(1, 11))
-            eta_ref = eta_stars[selected_at - 1, k]
-            if strategy == "inverse":
-                lam = Bets.inverse_eta(x[k], eta_final[k])
-            elif strategy == "kelly_ref":
-                lam = Bets.kelly_reference(x[k], eta_final[k], eta_ref = eta_ref)
-            elif strategy == "taylor_ref":
-                lam = Bets.taylor_reference(x[k], eta_final[k], eta_ref = eta_ref)
-            else:
-                lam = Bets.universal_portfolio(x[k], eta_final[k])
-            log_mart += mart(x[k], eta_final[k], lam = lam)[-1]
+        for n_burn in [2, 4]:
+            raw, eta_stars, T_k = waterfill_uits(x, N, Allocations.round_robin, strategy = strategy, running_max = "none",
+                n_burn = n_burn)
+            eta_final = eta_stars[-1]
+            log_mart = 0
+            for k in range(3):
+                #the reference null for a draw is (eta_0, ..., eta_0) while some stratum has fewer than n_burn draws,
+                #and otherwise the minimizer just before the draw was selected
+                selected_at = np.searchsorted(T_k[:,k], np.arange(1, 11))
+                in_burn = np.any(T_k[selected_at - 1, :] < n_burn, axis = 1)
+                eta_ref = np.where(in_burn, 0.5, eta_stars[selected_at - 1, k])
+                if strategy == "inverse":
+                    lam = Bets.inverse_eta(x[k], eta_final[k])
+                elif strategy == "kelly_ref":
+                    lam = Bets.kelly_reference(x[k], eta_final[k], eta_ref = eta_ref)
+                elif strategy == "taylor_ref":
+                    lam = Bets.taylor_reference(x[k], eta_final[k], eta_ref = eta_ref)
+                else:
+                    lam = Bets.universal_portfolio(x[k], eta_final[k])
+                log_mart += mart(x[k], eta_final[k], lam = lam)[-1]
+            assert abs(raw[-1] - log_mart) < 1e-6
+
+    #n_burn = 0 and 1 are the behavior before the burn-in was added; a burn-in longer than the data bets at eta_0 throughout
+    for strategy in ["kelly_ref", "taylor_ref"]:
+        old = waterfill_uits(x, N, Allocations.round_robin, strategy = strategy, n_burn = 0)
+        for a, b in zip(old, waterfill_uits(x, N, Allocations.round_robin, strategy = strategy, n_burn = 1)):
+            np.testing.assert_array_equal(a, b)
+        raw, eta_stars, _ = waterfill_uits(x, N, Allocations.round_robin, strategy = strategy, running_max = "none", n_burn = 100)
+        bet = Bets.kelly_reference if strategy == "kelly_ref" else Bets.taylor_reference
+        log_mart = sum(mart(x[k], eta_stars[-1, k], lam = bet(x[k], eta_stars[-1, k], eta_ref = 0.5))[-1] for k in range(3))
         assert abs(raw[-1] - log_mart) < 1e-6
+    #with round robin and K = 2, the second draw from stratum 2 used a reference null of 1e-6 without the burn-in
+    x2 = [np.array([0.7, 0.8, 0.6]), np.array([0.3, 0.4, 0.5])]
+    eta_stars_old = waterfill_uits(x2, np.array([1, 1]), Allocations.round_robin, n_burn = 0)[1]
+    assert eta_stars_old[3, 1] < 1e-5 #the reference for draw 4 (stratum 2's second) is the minimizer after draw 3
 
     #log scale and assertions
     tiny = [x_k[:3] for x_k in x]
