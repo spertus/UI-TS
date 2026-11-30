@@ -1561,6 +1561,111 @@ def peak_uits(x, N, eta_0, allocation_func = Allocations.round_robin, c = 0.26, 
         x = x, N = N, etas = etas, lam_func = peak_bet, allocation_func = allocation_func,
         combine = "sum", theta_func = Weights.fixed, log = log, WOR = WOR)
 
+
+class PeakObjective:
+    '''
+    log capital of PEAK (Cho, Gan, and Kallus 2024) in each stratum, as a function of that stratum's null mean m_k:
+        ell_k(m_k) = sum_i log(1 + (mu_hat_{k,i-1} - m_k) (x_ki - m_k) / c),
+    with the regularized lagged mean mu_hat_{k,i-1} = (mu_0 + x_k1 + ... + x_{k,i-1}) / i of Bets.peak.
+    For c >= 1/4 every factor is positive, and exp(ell_k) is strictly convex in m_k (their Proposition 1), but it is
+    not monotone, because PEAK bets against the null when the lagged mean is below it. An input to peak_min.
+
+    Parameters
+    ----------
+        xs: length-K list of 1-dimensional np.arrays with elements in [0,1]
+            the data sampled from each stratum (a stratum may have no data)
+        c: float >= 1/4
+            the PEAK tuning constant (Bets.peak)
+        mu_0: float in [0,1]
+            the pseudo-observation that seeds the lagged mean (Bets.peak)
+    Methods
+    ----------
+        d012(m): for a length-K np.array m, the length-K np.arrays (ell_k(m_k), ell_k'(m_k), ell_k''(m_k))
+    '''
+    def __init__(self, xs, c = 0.26, mu_0 = 0.5):
+        xs = [np.asarray(x_k, float) for x_k in xs]
+        mu_hats = [(mu_0 + np.concatenate(([0.0], np.cumsum(x_k)[:-1]))) / np.arange(1, len(x_k) + 1) if len(x_k) else x_k
+            for x_k in xs]
+        self.X, self.mask = _pad(xs); self.M, _ = _pad(mu_hats)
+        self.c = c
+        self.n = self.mask.sum(1)
+    def d012(self, m):
+        e = np.asarray(m, float)[:, None]
+        a, b = self.M - e, self.X - e
+        q = np.where(self.mask, 1 + a * b / self.c, 1.0)
+        r = np.where(self.mask, -(a + b) / self.c, 0.0) / q #d/dm log q
+        s = np.where(self.mask, 2 / self.c, 0.0) / q - r ** 2 #d^2/dm^2 log q
+        return np.log(q).sum(1), r.sum(1), s.sum(1)
+
+
+def peak_min(obj, w, eta_0, bisect_iters = 60):
+    '''
+    minimize the PEAK joint capital E(m) = (1/K) sum_k exp(ell_k(m_k)) over the composite null
+    {m in [0,1]^K : w . m <= eta_0}, exactly (to numerical precision) and for any K
+
+    E is separable and convex (PeakObjective), so the KKT conditions characterize the minimum:
+      - each stratum's unconstrained minimizer on [0,1], m~_k, is found by bisection on the sign of ell_k';
+        if w . m~ <= eta_0, the constraint is slack and m~ is the minimizer (PEAK's capital is not monotone in m,
+        so unlike a UI-TS with nonnegative bets the minimum need not be on the boundary w . m = eta_0);
+      - otherwise the constraint binds, and there is a level s with exp(ell_k(m_k)) (-ell_k'(m_k)) = exp(s) w_k for
+        every stratum not at m_k = 0. On [0, m~_k] the left side is decreasing in m_k, so each m_k(s) is found by
+        bisection in log space (no overflow), and w . m(s) = eta_0 is a one-dimensional root in s (Brent's method).
+    Strata with no data have ell_k = 0 for every m_k and are put at m_k = 0, which leaves the most room for the others.
+    This replaces the grid search of peak_uits, which is limited to K = 2 and gives only an upper bound on the minimum.
+
+    Parameters
+    ----------
+        obj: PeakObjective
+        w: length-K np.array of positive floats summing to 1
+            the stratum weights
+        eta_0: float in [0,1]
+            the global null mean
+        bisect_iters: positive int
+            bisection steps for each stratum's root (60 halvings of [0,1] reach double precision)
+    Returns
+    ----------
+        (log of the minimum of E, the minimizer): a float and a length-K np.array
+    '''
+    from scipy.optimize import brentq
+    from scipy.special import logsumexp
+    w = np.asarray(w, float); K = len(w)
+    log_E = lambda m: float(logsumexp(obj.d012(m)[0]) - np.log(K))
+    flat = obj.n == 0
+    d_lo, d_hi = obj.d012(np.zeros(K))[1], obj.d012(np.ones(K))[1]
+    #unconstrained minimizers: ell_k' changes sign once (exp(ell_k) is strictly convex)
+    a, b = np.zeros(K), np.ones(K)
+    for _ in range(bisect_iters):
+        mid = (a + b) / 2
+        d = obj.d012(mid)[1]
+        a, b = np.where(d < 0, mid, a), np.where(d < 0, b, mid)
+    m_tilde = np.where(flat | (d_lo >= 0), 0.0, np.where(d_hi <= 0, 1.0, (a + b) / 2))
+    if w @ m_tilde <= eta_0:
+        return log_E(m_tilde), m_tilde
+    log_w = np.log(w)
+    def h(m):
+        #log(-d/dm exp(ell_k)) = ell_k + log(-ell_k'), decreasing on [0, m~_k]; -inf where ell_k' >= 0
+        ell, d1, _ = obj.d012(m)
+        with np.errstate(divide = "ignore", invalid = "ignore"):
+            return np.where(d1 < 0, ell + np.log(-d1), -np.inf)
+    h_0 = h(np.zeros(K))
+    active = ~flat & (m_tilde > 0)
+    def m_of(s):
+        target = s + log_w
+        a, b = np.zeros(K), m_tilde.copy()
+        for _ in range(bisect_iters):
+            mid = (a + b) / 2
+            right = h(mid) > target #the root is to the right of mid
+            a, b = np.where(right, mid, a), np.where(right, b, mid)
+        return np.where(active & (h_0 > target), (a + b) / 2, 0.0)
+    f = lambda s: float(w @ m_of(s)) - eta_0 #decreasing in s
+    s_hi = float(np.max((h_0 - log_w)[active])) #every m_k(s_hi) = 0, so f(s_hi) = -eta_0 < 0
+    step, s_lo = 1.0, s_hi - 1.0
+    while f(s_lo) <= 0: #as s decreases, m(s) increases to m~, and w . m~ > eta_0
+        step *= 2; s_lo = s_hi - step
+    s = brentq(f, s_lo, s_hi, xtol = 1e-12, rtol = 4 * np.finfo(float).eps, maxiter = 200)
+    m = m_of(s)
+    return log_E(m), m
+
 ####### stratified comparison audit functions #######
 
 def construct_eta_grid_plurcomp(N, A_c, assorter_method):

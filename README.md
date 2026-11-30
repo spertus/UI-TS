@@ -21,6 +21,10 @@ The `Code` directory contains the following python scripts:
   (AGRAPA at every null and S2 only), each also as `.png`
 - `convexity_timing.py` times the water-filling UI-TS (S1) and banded AGRAPA as functions of the number of strata K
   and the draws per stratum N. It writes `Results/convexity_timing_results.csv` and `Results/convexity_timing_output.txt`
+- `convexity_peak_lcb_simulation.py` compares the stopping times of S1 and S2 with PEAK (Cho, Gan, and Kallus 2024) and
+  the LCB method, on Beta strata with K = 2 to 100 and with no gap or a gap of 0.5 between two halves of the strata.
+  It writes `Results/convexity_peak_lcb_*.csv` (`convexity_peak_lcb_null_*` is the type I error check at mu = 1/2),
+  and `convexity_peak_lcb_plot.py` plots them as `Results/convexity_peak_lcb_stopping_times{,_by_K}.pdf`, each also as `.png`
 - `convexity_diagnostics/` holds diagnostics that explain why S1 stops sooner than AGRAPA at every null: the minimum over
   C costs Kelly-at-every-null bets about (K - 1)/2 nats, and costs null-free fractions very little. See its `README.md`
 - `r_plots.R` contains the R code used to generate all plots in the paper
@@ -69,6 +73,7 @@ The reusable methods from the note are in `Code/utils.py`, and `uits_convexity.p
 | `FractionObjective`, `MixtureObjective` | the separable log I-TSM objectives for S1/S2 and S3 |
 | `waterfill_min(obj, w, eta_0)` | minimises a separable convex objective over C by water-filling; handles strata that never bet, where the interior-point solve in `convex_uits` can fail |
 | `growth_at`, `Allocations.greedy_kelly_hindsight` | greedy selection: UCB on the hindsight Kelly growth rate at the previous minimising null |
+| `PeakObjective`, `peak_min(obj, w, eta_0)` | PEAK's per-stratum log capital, and the exact minimum of its averaged capital over the composite null `w . m <= eta_0` for any K (by the KKT conditions; `peak_uits` is a grid search for K = 2) |
 | `waterfill_uits(x, N, allocation_func, strategy, ...)` | UI-TS driver with the same inputs and outputs as `convex_uits`, for strategies `"inverse"`, `"kelly_ref"`, `"taylor_ref"` and `"up"`. The reference null is `(eta_0, ..., eta_0)` until every stratum has `n_burn` draws (default 2), then the previous minimizer |
 
 Everything else in `utils.py` is unchanged, except for the predictability fix to `Bets.universal_portfolio` described

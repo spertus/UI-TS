@@ -13,7 +13,7 @@ from utils import Bets, Weights, Allocations, mart, selector, lower_confidence_b
     construct_eta_grid_plurcomp, construct_vertex_etas, simulate_plurcomp,\
     random_truncated_gaussian, PGD, convex_uits, construct_eta_bands, banded_uits,\
     generate_hybrid_audit_population, generate_oneaudit_population, construct_eta_bands_hybrid,\
-    peak_uits, kelly_fraction, taylor_fraction, growth_at, up_log_mart, FractionObjective, MixtureObjective,\
+    peak_uits, PeakObjective, peak_min, kelly_fraction, taylor_fraction, growth_at, up_log_mart, FractionObjective, MixtureObjective,\
     waterfill_min, waterfill_uits
 
 
@@ -699,6 +699,58 @@ def test_peak_uits_basic():
     assert mart_opt[-1] > np.log(5)
     #sample size should never exceed the total number of samples actually drawn
     assert ss[-1] <= np.sum(N)
+
+
+def test_peak_min():
+    '''
+    PeakObjective is PEAK's per-stratum log capital (mart with Bets.peak), with correct derivatives. peak_min is the
+    exact minimum of the averaged capital over {m : w . m <= eta_0}:
+      - for K = 2 it is never above a fine grid over the whole null region and within the grid's resolution of it,
+        both when the constraint binds and when it is slack, and never above peak_uits (a grid on the boundary only);
+      - for K = 6 it satisfies the KKT conditions, and no random feasible point is lower
+    '''
+    from scipy.special import logsumexp
+    rng = np.random.default_rng(17)
+    x = rng.beta(2, 2, 30)
+    for m in [0.2, 0.5, 0.8]:
+        np.testing.assert_allclose(PeakObjective([x]).d012(np.array([m]))[0][0],
+            mart(x, eta = m, lam_func = Bets.peak)[-1], rtol = 1e-10)
+    h, obj = 1e-6, PeakObjective([x])
+    _, d1, d2 = obj.d012(np.array([0.3]))
+    plus, minus = obj.d012(np.array([0.3 + h])), obj.d012(np.array([0.3 - h]))
+    np.testing.assert_allclose(d1[0], (plus[0][0] - minus[0][0]) / (2 * h), rtol = 1e-6)
+    np.testing.assert_allclose(d2[0], (plus[1][0] - minus[1][0]) / (2 * h), rtol = 1e-5)
+
+    g = np.linspace(0, 1, 1001)
+    slack_seen = binding_seen = False
+    for mus in [(0.6, 0.7), (0.3, 0.4), (0.35, 0.8)]:
+        xs = [rng.beta(4 * mu, 4 * (1 - mu), 60) for mu in mus]
+        value, m = peak_min(PeakObjective(xs), np.array([0.5, 0.5]), 0.5)
+        L = [PeakObjective([x_k] * len(g)).d012(g)[0] for x_k in xs]
+        J = np.logaddexp(L[0][:, None], L[1][None, :]) - np.log(2)
+        J[(g[:, None] + g[None, :]) / 2 > 0.5 + 1e-12] = np.inf
+        assert value <= J.min() + 1e-12 and J.min() - value < 1e-3
+        assert m.mean() <= 0.5 + 1e-9
+        slack_seen = slack_seen or m.mean() < 0.5 - 1e-6
+        binding_seen = binding_seen or abs(m.mean() - 0.5) < 1e-9
+        assert value <= peak_uits(xs, [60, 60], 0.5, n_grid = 200)[0][-1] + 1e-12
+    assert slack_seen and binding_seen
+
+    K = 6
+    w = np.ones(K) / K
+    xs = [rng.beta(4 * mu, 4 * (1 - mu), n) for mu, n in zip([0.45, 0.5, 0.6, 0.65, 0.75, 0.8], [5, 10, 20, 30, 40, 50])]
+    obj = PeakObjective(xs)
+    value, m = peak_min(obj, w, 0.5)
+    ell, d1, _ = obj.d012(m)
+    assert abs(w @ m - 0.5) < 1e-9 #the constraint binds
+    slope = np.exp(ell) * d1 #derivative of each stratum's capital
+    interior = m > 1e-9
+    nu = -slope[interior] / w[interior]
+    assert np.all(nu > 0) and np.ptp(nu) < 1e-6 * nu.mean() #a common multiplier
+    assert np.all(slope[~interior] / w[~interior] >= -nu.mean() * (1 + 1e-6))
+    Z = rng.uniform(0, 1, (2000, K))
+    Z = Z * np.minimum(1, 0.5 / (Z @ w))[:, None]
+    assert min(logsumexp(obj.d012(z)[0]) - np.log(K) for z in Z) >= value - 1e-12
 
 
 def test_universal_portfolio_predictable():

@@ -1,0 +1,40 @@
+6 designs x 100 replicates x 4 methods on 9 workers
+  30/600 replicates, 241 s
+  60/600 replicates, 425 s
+  90/600 replicates, 612 s
+  120/600 replicates, 836 s
+  150/600 replicates, 1017 s
+  180/600 replicates, 1210 s
+  210/600 replicates, 1383 s
+  240/600 replicates, 1501 s
+  270/600 replicates, 1621 s
+  300/600 replicates, 1753 s
+  330/600 replicates, 1883 s
+  360/600 replicates, 2014 s
+  390/600 replicates, 2163 s
+  420/600 replicates, 2279 s
+  450/600 replicates, 2388 s
+  480/600 replicates, 2505 s
+  510/600 replicates, 2628 s
+  540/600 replicates, 2753 s
+  570/600 replicates, 2869 s
+  600/600 replicates, 2999 s
+
+mean stopping time (draws), with the share of replicates censored in parentheses:
+method               lcb         peak s1_kelly_ref s2_taylor_ref
+gap mu  K                                                       
+0.0 0.5 2    2000 (100%)  2000 (100%)   1962 (98%)    1966 (98%)
+        10   2000 (100%)  2000 (100%)   1961 (98%)    1966 (98%)
+        100  2000 (100%)  2000 (100%)  2000 (100%)   2000 (100%)
+0.5 0.5 2    2000 (100%)  2000 (100%)   1947 (97%)    1947 (97%)
+        10   2000 (100%)  2000 (100%)   1942 (97%)    1968 (98%)
+        100  2000 (100%)  2000 (100%)  2000 (100%)   2000 (100%)
+
+mean seconds per replicate:
+method   lcb  peak  s1_kelly_ref  s2_taylor_ref
+K                                              
+2       0.09  0.06         18.61          17.25
+10      0.09  0.06         20.20          18.29
+100     0.13  0.08         33.12          26.20
+
+wrote convexity_peak_lcb_null_results.csv and convexity_peak_lcb_null_summary.csv to /Users/Jake/Dropbox/RLAs/UI-TSs/UI-TS/Results (2999 s)
