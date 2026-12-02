@@ -1,0 +1,41 @@
+water-filling  K =  2  N =  100      1.0 s
+water-filling  K =  2  N =  300      3.1 s
+water-filling  K =  2  N = 1000     10.4 s
+water-filling  K =  3  N =  100      1.5 s
+water-filling  K =  3  N =  300      4.6 s
+water-filling  K =  3  N = 1000     16.8 s
+water-filling  K =  5  N =  100      2.5 s
+water-filling  K =  5  N =  300      7.6 s
+water-filling  K =  5  N = 1000     30.5 s
+water-filling  K = 10  N =  100      5.0 s
+water-filling  K = 10  N =  300     16.8 s
+water-filling  K = 10  N = 1000     69.7 s
+water-filling  K = 25  N =  100     14.1 s
+water-filling  K = 25  N =  300     49.3 s
+water-filling  K = 25  N = 1000    241.8 s
+banded AGRAPA  K =  2  N =  100    200 cells      1.1 s
+banded AGRAPA  K =  2  N =  300    200 cells      3.3 s
+banded AGRAPA  K =  2  N = 1000    200 cells     10.6 s
+banded AGRAPA  K =  3  N =  100    600 cells      7.0 s
+banded AGRAPA  K =  3  N =  300    600 cells     20.1 s
+banded AGRAPA  K =  3  N = 1000    600 cells     66.4 s
+banded AGRAPA  K =  3  N =  100   2400 cells     28.8 s
+
+seconds / (cells * K * K N) over the banded runs: 1.23e-05 to 1.44e-05; extrapolations use the median, 1.33e-05
+
+Whole UI-TS path over K N draws (s = measured; ~ = extrapolated)
+
+| K | method | cells | N = 100 | N = 300 | N = 1000 |
+|---|---|---|---|---|---|
+| 2 | water-filling (S1) | | 1.0 s | 3.1 s | 10.4 s |
+| | banded AGRAPA | 200 (h = 0.005) | 1.1 s | 3.3 s | 10.6 s |
+| 3 | water-filling (S1) | | 1.5 s | 4.6 s | 16.8 s |
+| | banded AGRAPA | 600 (h = 0.05) | 7.0 s | 20.1 s | 66.4 s |
+| | banded AGRAPA | 2,400 (h = 0.025) | 28.8 s |  |  |
+| | banded AGRAPA | 60,000 (h = 0.005) | ~0.2 hours | ~0.6 hours | ~2 hours |
+| 5 | water-filling (S1) | | 2.5 s | 7.6 s | 30.5 s |
+| | banded AGRAPA | 2e+10 (h = 0.005) | ~24 years | ~73 years | ~2.4e+02 years |
+| 10 | water-filling (S1) | | 5.0 s | 16.8 s | 69.7 s |
+| | banded AGRAPA | 8e+25 (h = 0.005) | ~3e+17 years | ~1e+18 years | ~3e+18 years |
+| 25 | water-filling (S1) | | 14.1 s | 49.3 s | 241.8 s |
+| | banded AGRAPA | 3e+78 (h = 0.005) | ~8e+70 years | ~2e+71 years | ~8e+71 years |
