@@ -1,7 +1,7 @@
 """
 Shape of union-of-intersections test sequences (UI-TSs) as functions of the intersection null.
 
-Companion code for the note "Betting rules that make the UI-TS convex" (draft).
+Companion code for the draft note "Efficient convexifying bets and selections for union-of-intersections test sequences".
 Notation follows Spertus, Sridhar, and Stark, "Sequential stratified inference for the mean"
 (arXiv:2409.06680) and the UI-TS repository (github.com/spertus/UI-TS):
     stratum k, observations X_{k1}, X_{k2}, ... in [0,1], null mean eta_k,
@@ -13,18 +13,11 @@ Everything here is for sampling WITH replacement and eta-oblivious selections, s
 log M_t(eta) = sum_k L_k(eta_k) is separable.  Each betting rule is vectorised over a grid
 of eta values: it takes the data x (length n) and a grid eta (length G) and returns a
 G-by-n array of bets lambda_{ki}(eta).  Conventions (lagged Welford estimates, default
-tuning constants) match utils.Bets in the UI-TS repository; see test_against_repo.py.
+tuning constants) match utils.Bets; tests.py checks that they agree (test_uits_convexity_rules_match_bets).
 """
-import os
-import sys
 import numpy as np
 
-# The null-free fractions, the separable objectives and the water-filling solver live in the repository's
-# Code/utils.py (tested in Code/tests.py). Import them from there, so that there is a single copy. The path is inserted
-# after this script's own directory, so that modules here are not shadowed by modules in Code/.
-_CODE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Code"))
-if _CODE not in sys.path:
-    sys.path.insert(1, _CODE)
+# The null-free fractions, the separable objectives and the water-filling solver live in utils.py (tested in tests.py)
 from utils import kelly_fraction, taylor_fraction, growth_at, FractionObjective, MixtureObjective, waterfill_min
 
 # ----------------------------------------------------------------------------------------
@@ -249,7 +242,7 @@ def uits_up(x_list, w, eta_0, prior="uniform"):
 
 # ========================================================================================
 # Betting fractions that do not depend on the null (convexifying: lambda = c / eta):
-# kelly_fraction (S1) and taylor_fraction (S2) are imported from Code/utils.py
+# kelly_fraction (S1) and taylor_fraction (S2) are imported from utils.py
 # ========================================================================================
 
 
@@ -352,7 +345,7 @@ class StratumBettor:
 
 
 
-# growth_at (the hindsight Kelly growth estimate used by selection='greedy') is imported from Code/utils.py
+# growth_at (the hindsight Kelly growth estimate used by selection='greedy') is imported from utils.py
 
 
 def run_uits(data, rule, lattice, n_steps=None, alpha=0.05, c_max=0.9, stop=False, selection="round_robin",
@@ -423,5 +416,5 @@ def run_uits(data, rule, lattice, n_steps=None, alpha=0.05, c_max=0.9, stop=Fals
 
 # ========================================================================================
 # Minimising a convex, separable UI-TS objective over C for any K: water-filling.
-# FractionObjective (S1/S2), MixtureObjective (S3) and waterfill_min are imported from Code/utils.py
+# FractionObjective (S1/S2), MixtureObjective (S3) and waterfill_min are imported from utils.py
 # ========================================================================================

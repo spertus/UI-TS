@@ -1,30 +1,34 @@
-"""Figures for the note.  Writes PDFs to the manuscript's figures/ directory.   Usage: python figures.py"""
+"""Figures for the convexity note, drawn from the CSVs of convexity_simulations.py.  Writes PDFs to
+../Results/convexity_figures/, under the file names that the manuscript (on Overleaf) includes.
+Usage: python convexity_figures.py"""
 import os, numpy as np, pandas as pd, matplotlib as mpl, matplotlib.pyplot as plt
 from scipy.stats import beta as Beta
 import uits_convexity as uc
-from simulations import prominent_local_min
+from convexity_simulations import prominent_local_min
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.join(HERE, "..")
-MAN = os.path.join(ROOT, "manuscript") if os.path.isdir(os.path.join(ROOT, "manuscript")) else ROOT
-FIG = os.path.join(MAN, "figures"); os.makedirs(FIG, exist_ok=True)
-RES = os.path.join(ROOT, "results")
+RES = os.path.join(HERE, "..", "Results")
+FIG = os.path.join(RES, "convexity_figures"); os.makedirs(FIG, exist_ok=True)
 mpl.rcParams.update({"font.family": "serif", "font.serif": ["DejaVu Serif"], "mathtext.fontset": "cm",
                      "font.size": 9, "axes.titlesize": 9.5, "axes.labelsize": 9, "legend.fontsize": 8,
                      "xtick.labelsize": 8, "ytick.labelsize": 8, "axes.spines.top": False,
                      "axes.spines.right": False, "axes.linewidth": 0.6, "xtick.major.width": 0.6,
                      "ytick.major.width": 0.6, "lines.linewidth": 1.5, "savefig.bbox": "tight"})
-# Fixed categorical order (CVD-checked).  Solid lines = convexifying bets; broken lines = not convexifying.
+# Fixed categorical order (Okabe-Ito, CVD-safe; each rule also has its own marker and dash pattern).  Solid lines =
+# UI-TSs with convexifying bets; broken lines = everything else (UI-TSs with other bets, and PEAK and the LCB method).
 STYLE = {"up":         dict(color="#0072B2", ls="-", label="S3: UP mixture"),
          "kelly_ref":  dict(color="#009E73", ls="-", label=r"S1: Kelly fraction at $\hat{\eta}$"),
          "taylor_ref": dict(color="#56B4E9", ls="-", label=r"S2: Taylor fraction at $\hat{\eta}$"),
          "agrapa":     dict(color="#D55E00", ls="--", label="AGRAPA"),
          "grapa":      dict(color="#E69F00", ls="-.", label="GRAPA"),
-         "fixed":      dict(color="#666666", ls=(0, (1, 1.3)), label="Fixed")}
-MARK = {"up": "o", "kelly_ref": "s", "taylor_ref": "D", "agrapa": "v", "grapa": "P", "fixed": "x"}
+         "fixed":      dict(color="#666666", ls=(0, (1, 1.3)), label="Fixed"),
+         "peak":       dict(color="#CC79A7", ls=(0, (6, 2, 1.5, 2)), label="PEAK"),
+         "lcb":        dict(color="#000000", ls=(0, (1.5, 1.5)), label="LCB")}
+MARK = {"up": "o", "kelly_ref": "s", "taylor_ref": "D", "agrapa": "v", "grapa": "P", "fixed": "x", "peak": "^",
+        "lcb": "p"}
 INK = "#333333"; MUTED = "#8a8a8a"
 
-# ---------------------------------------------------------------- Figure 1: known-F Kelly
+# ---------------------------------------------------------------- fig:kelly: known-F Kelly
 def kelly_known(a=1.0, b=1.0, ngrid=600):
     mu = a / (a + b); eta = np.linspace(0.02, mu - 0.005, ngrid)
     ys = np.linspace(0, 1, 6001)[1:-1]; pw = Beta.pdf(ys, a, b); pw /= pw.sum()
@@ -64,7 +68,7 @@ def fig_kelly_known():
     ax.legend(frameon=False, fontsize=7.5, loc="upper left", bbox_to_anchor=(1.0, 1.0))
     fig.tight_layout(); fig.savefig(os.path.join(FIG, "fig_kelly_known.pdf")); plt.close(fig)
 
-# ---------------------------------------------------------------- Figure 2: K = 2 anatomy
+# ---------------------------------------------------------------- fig:shape: K = 2 anatomy
 def k2_example(mus=(0.52, 0.90), n=60, search=300):
     """First seed whose AGRAPA objective along C has a prominent non-global local minimum."""
     lat = uc.Lattice(2, m=200)
@@ -128,9 +132,13 @@ def fig_k2_anatomy(rules=("up", "kelly_ref", "taylor_ref", "agrapa", "grapa", "f
     fig.savefig(os.path.join(FIG, "fig_k2_anatomy.pdf")); plt.close(fig)
     return seed, {r: (res[r]["eta_hat"], res[r]["fractions"]) for r in rules}
 
-# ---------------------------------------------------------------- Figure 3: stopping times
-def fig_stopping(rules=("up", "kelly_ref", "taylor_ref", "agrapa")):
-    F = pd.read_csv(os.path.join(RES, "exp_f_stopping_beta_K2.csv"))
+# ---------------------------------------------------------------- fig:stopping: stopping times
+def fig_stopping(rules=("up", "kelly_ref", "taylor_ref", "agrapa", "peak", "lcb"),
+                 ratio_rules=("up", "kelly_ref", "taylor_ref")):
+    """Top: expected draws to reject for `rules`.  Bottom: the convexifying rules relative to AGRAPA (PEAK and the LCB
+    method, at 2 to 5 times AGRAPA, are left out of the ratio panel so that its scale shows the differences among
+    the UI-TSs)."""
+    F = pd.read_csv(os.path.join(RES, "convexity_exp_f_stopping_beta_K2.csv"))
     ymax = F[F.rule.isin(rules)].groupby(["gap", "mu", "rule"]).tau.mean().max()   # fixed bets are left out: see the text
     gaps = sorted(F.gap.unique())
     fig, axes = plt.subplots(2, 2, figsize=(6.6, 4.9), sharex=True, gridspec_kw=dict(height_ratios=[1.15, 1]))
@@ -145,28 +153,27 @@ def fig_stopping(rules=("up", "kelly_ref", "taylor_ref", "agrapa")):
                 c = cens[r] > 0
                 ax.plot(means.index[c], means[r][c], marker=MARK[r], ms=7, ls="none", color=STYLE[r]["color"])
         ax.set_yscale("log"); ax.set_ylim(8, ymax * 1.3)
-        ax.set_yticks([10, 20, 50, 100, 200]); ax.yaxis.set_major_formatter(mpl.ticker.ScalarFormatter())
+        ax.set_yticks([v for v in [10, 20, 50, 100, 200, 500, 1000, 2000] if v <= ymax * 1.3])
+        ax.yaxis.set_major_formatter(mpl.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
         ax.yaxis.set_minor_formatter(mpl.ticker.NullFormatter())
         ax.grid(axis="y", color="#e6e6e6", lw=0.5, which="major")
         ax.set_title(fr"stratum means $\mu\mp{gap / 2:g}$" if gap else "equal stratum means")
         ax = axes[1, col]
         ax.axhline(1, color=MUTED, lw=0.7)
-        for r in rules:
-            if r in ("fixed", "agrapa"):
-                continue
+        for r in ratio_rules:
             ax.plot(means.index, means[r] / means["agrapa"], marker=MARK[r], ms=3.5, **STYLE[r])
         ax.set_ylim(0.6, 1.4); ax.grid(axis="y", color="#e6e6e6", lw=0.5)
         ax.set_xlabel(r"global mean $\mu$"); ax.set_xticks(sorted(d.mu.unique()))
     axes[0, 0].set_ylabel("expected draws to reject")
     axes[1, 0].set_ylabel("relative to AGRAPA")
     h, l = axes[0, 0].get_legend_handles_labels()
-    fig.legend(h, l, loc="lower center", ncol=4, frameon=False, bbox_to_anchor=(0.5, -0.05), fontsize=7.5)
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    fig.legend(h, l, loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, -0.01), fontsize=7.5)
+    fig.tight_layout(rect=(0, 0.075, 1, 1))
     fig.savefig(os.path.join(FIG, "fig_stopping_beta.pdf")); plt.close(fig)
 
-# ---------------------------------------------------------------- Figure 4: two-point populations
+# ---------------------------------------------------------------- fig:twopoint: two-point populations
 def fig_two_point():
-    H = pd.read_csv(os.path.join(RES, "exp_h_two_point.csv"))
+    H = pd.read_csv(os.path.join(RES, "convexity_exp_h_two_point.csv"))
     m = H.groupby(["mu", "delta", "design", "rule"]).tau.mean().unstack("design").reset_index()
     mus = sorted(m.mu.unique()); cols = dict(zip(mus, ["#6baed6", "#2171b5", "#08306b"]))
     fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.7))
@@ -204,6 +211,6 @@ def fig_two_point():
 
 if __name__ == "__main__":
     fig_kelly_known()
-    seed, info = fig_k2_anatomy(); print("Figure 2 example seed offset:", seed)
+    seed, info = fig_k2_anatomy(); print("fig:shape example seed offset:", seed)
     fig_stopping()
     fig_two_point()

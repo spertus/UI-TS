@@ -4,7 +4,7 @@
 
 `Code/convexity_cost_simulation.py` compares two kinds of UI-TS, both with round-robin selection:
 
-- **S1**, from the convexity note (`Convexity/manuscript/main.tex`). Each stratum bets one *null-free* fraction,
+- **S1**, from the convexity note (see the repository README). Each stratum bets one *null-free* fraction,
   λ_k(η) = c_k / η, at every null. The fraction c_k is the predictable Kelly fraction at the *estimated*
   least-favorable null, i.e. the minimizer of the observed I-TSM after the previous draw. Bets of this form make
   log M_t(η) convex in η, so the UI-TS can be minimized exactly by water-filling (`waterfill_uits`).

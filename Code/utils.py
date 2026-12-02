@@ -448,7 +448,7 @@ class Bets:
 
     def kelly_reference(x, eta, **kwargs):
         '''
-        null-free Kelly fraction at a reference null (strategy S1 of the convexity note in Convexity/):
+        null-free Kelly fraction at a reference null (strategy S1 of the convexity note; see README.md):
         lambda_i = c_i / eta, where the fraction c_i is the predictable Kelly fraction at the reference null eta_ref_i,
             c_i = argmax_{c in [0, c_max]} sum_{j < i} log(1 - c + c x_j / eta_ref_i)    (see kelly_fraction),
         and c_1 = 0 (no past data). c_i uses only x[:i] and eta_ref_i, never eta, so the log-TSM
@@ -469,7 +469,7 @@ class Bets:
 
     def taylor_reference(x, eta, **kwargs):
         '''
-        null-free Taylor fraction at a reference null (strategy S2 of the convexity note in Convexity/):
+        null-free Taylor fraction at a reference null (strategy S2 of the convexity note; see README.md):
         lambda_i = c_i / eta, where c_i is the second-order (Taylor) approximation to the Kelly fraction at eta_ref_i,
             c_i = eta_ref_i (mu_hat - eta_ref_i) / (sd_hat^2 + (mu_hat - eta_ref_i)^2), clipped to [0, c_max]
         (see taylor_fraction), i.e., eta_ref_i times the AGRAPA bet evaluated at eta_ref_i; and c_1 = 0.
@@ -628,7 +628,7 @@ class Allocations:
     def greedy_kelly_hindsight(x, running_T_k, n, N, eta, lam, terms = None, **kwargs):
         '''
         greedy selection on the estimated Kelly growth rate at a single intersection null
-        (Section 4.4 of the convexity note in Convexity/); eta should be the minimizing intersection null at the
+        (the greedy rule of the convexity note; see README.md); eta should be the minimizing intersection null at the
         previous time, so the same selection is used for every intersection null (as for greedy_kelly)
         uses round robin until every stratum that still has samples has been sampled twice; after that, selects the
         stratum with the largest upper confidence bound
@@ -2190,8 +2190,8 @@ def convex_uits(x, N, allocation_func, eta_0 = 1/2, log = True):
 
 
 ############ null-free betting fractions and the water-filling UI-TS ############
-# Ported from Convexity/code/uits_convexity.py, the companion code for the draft note "Betting rules that make
-# union-of-intersections test sequences convex" (Convexity/manuscript/main.tex).
+# Ported from uits_convexity.py, the engine of the draft note "Efficient convexifying bets and selections for
+# union-of-intersections test sequences" (convexity_simulations.py; see README.md).
 # Bets of the form lambda_ki(eta_k) = c_ki / eta_k, where the fraction c_ki does not depend on eta, make each
 # within-stratum log-TSM L_k(eta_k) = sum_i log(1 - c_ki + c_ki x_ki / eta_k) convex and nonincreasing in eta_k.
 # With selections that are the same for every intersection null and sampling with replacement,

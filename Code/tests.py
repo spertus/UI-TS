@@ -775,12 +775,12 @@ def test_universal_portfolio_predictable():
 
 
 ########## water-filling UI-TS, null-free betting fractions, UP mixture, and greedy selection ##########
-# (methods ported from Convexity/code/uits_convexity.py)
+# (methods ported from uits_convexity.py, the engine behind convexity_simulations.py)
 
 def _cvxopt_separable_min(obj, w, eta_0, eps = 1e-6):
     '''
     reference solver for the water-filling tests: the interior-point formulation (cvxopt.solvers.cp) of
-    Convexity/code/simulations.py::_cvxopt_min, minimizing a FractionObjective over {eta : w . eta = eta_0, eps <= eta <= 1}
+    convexity_simulations.py::_cvxopt_min, minimizing a FractionObjective over {eta : w . eta = eta_0, eps <= eta <= 1}
     returns (minimum, solver status)
     '''
     import cvxopt
@@ -1214,6 +1214,33 @@ def test_waterfill_uits_strategies_and_selection():
     with pytest.raises(AssertionError):
         waterfill_uits(tiny, N, Allocations.predictable_kelly)
 
+
+def test_uits_convexity_rules_match_bets():
+    '''
+    uits_convexity.py, the engine of convexity_simulations.py, vectorizes the betting rules over a grid of nulls: each
+    must match utils.Bets at every null, and the product of the predictable UP bets of Bets.universal_portfolio must
+    equal the UP mixture wealth that uits_convexity computes by quadrature
+    '''
+    import uits_convexity as uc
+    rng = np.random.default_rng(0)
+    x = rng.beta(2.6, 1.4, 40)
+    etas = np.array([0.2, 0.45, 0.6, 0.8])
+    checks = {
+        "fixed": (lambda e: Bets.fixed(x, e), uc.bets_fixed(x, etas)),
+        "agrapa": (lambda e: Bets.agrapa(x, e), uc.bets_agrapa(x, etas)),
+        "alpha": (lambda e: Bets.predictable_bernoulli(x, e), uc.bets_alpha(x, etas)),
+        "negexp": (lambda e: Bets.negative_exponential(x, e), uc.bets_negexp(x, etas)),
+        #Bets.grapa allows bets up to 1/eta; uits_convexity caps them at c/eta, so compare with c = 1
+        "grapa": (lambda e: Bets.grapa(x, e), uc.bets_grapa(x, etas, c = 1.0)),
+    }
+    for name, (repo, vectorized) in checks.items():
+        np.testing.assert_allclose(np.vstack([repo(e) for e in etas]), vectorized, rtol = 0, atol = 1e-10,
+            err_msg = name)
+    xs = x[:25]
+    for eta in [0.3, 0.5]:
+        lam = Bets.universal_portfolio(xs, eta)
+        np.testing.assert_allclose(np.sum(np.log1p(lam * (xs - eta))), uc.log_wealth_up(xs, np.array([eta]))[0],
+            rtol = 1e-9)
 
 def test_aoas_submission_manifest():
     '''

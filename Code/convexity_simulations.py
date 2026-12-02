@@ -1,29 +1,39 @@
 """
-Simulations for the note.  Writes CSVs to ../results and LaTeX tables to the manuscript's tables/ directory.
-    B. K = 3 UI-TS at a fixed sample size (Table 2; local-search misses quoted in the text)
+Simulations for the convexity note ("Efficient convexifying bets and selections for union-of-intersections test
+sequences"; the manuscript is on Overleaf).  Writes CSVs to ../Results/convexity_exp_*.csv, and the manuscript's
+LaTeX tables and numbers.tex (macros for the numbers quoted in the text) to ../Results/convexity_tables/, under the
+file names that the manuscript inputs.  The experiments, by the manuscript's labels:
+    B. K = 3 UI-TS at a fixed sample size (tab:uits; local-search misses quoted in the text)
     E. K = 2: how often AGRAPA's objective along C has a second local minimum (quoted in the text)
-    F. K = 2 stopping times under Beta alternatives, round robin (Figure 3)
-    G. time to minimise a convex UI-TS objective as K grows: water-filling vs interior point (Table 3)
-    H. perfect stratification: stratified UI-TS vs unstratified TSM on two-point populations (Figure 4)
-    I. selection rules: round robin vs greedy at the reference null vs oracle allocation (Table 4)
-Usage: python simulations.py [--reps-b 100 --reps-e 100 --reps-f 1000 --reps-g 5 --reps-h 500 --reps-i 300] [--only befghi]
+    F. K = 2 stopping times under Beta alternatives, round robin (fig:stopping): the UI-TS with S1, S2, S3, AGRAPA
+       and fixed bets, and two competitors that are not UI-TSs, PEAK and the LCB method (as in
+       convexity_peak_lcb_simulation.py)
+    G. time to minimise a convex UI-TS objective as K grows: water-filling vs interior point (tab:timing)
+    H. perfect stratification: stratified UI-TS vs unstratified TSM on two-point populations (fig:twopoint)
+    I. selection rules: round robin vs greedy at the reference null vs oracle allocation (tab:selection)
+convexity_figures.py draws the figures from the CSVs.
+Usage: python convexity_simulations.py [--reps-b 100 --reps-e 100 --reps-f 1000 --reps-g 5 --reps-h 500 --reps-i 300]
+           [--only befghi] [--workers 2]
 """
 import argparse, os, time, numpy as np, pandas as pd
 import uits_convexity as uc
+from utils import selector, Allocations
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# repository layout: <root>/code, <root>/manuscript, <root>/results; Overleaf layout: manuscript files at <root>
-ROOT = os.path.join(HERE, "..")
-MAN = os.path.join(ROOT, "manuscript") if os.path.isdir(os.path.join(ROOT, "manuscript")) else ROOT
-RES = os.path.join(ROOT, "results"); TAB = os.path.join(MAN, "tables")
-os.makedirs(RES, exist_ok=True); os.makedirs(TAB, exist_ok=True)
+RES = os.path.join(HERE, "..", "Results"); TAB = os.path.join(RES, "convexity_tables")
+os.makedirs(TAB, exist_ok=True)
 GRID = np.linspace(0.01, 0.99, 491)
 LABEL = {"fixed": "Fixed", "negexp": "Neg.\\ exponential",
          "binary_kelly": "Binary Kelly", "alpha": "ST-Bern (ALPHA)", "agrapa": "AGRAPA",
          "grapa": "GRAPA", "hindsight": "Hindsight Kelly",
          "kelly_ref": "S1: Kelly fraction at $\\hat{\\boldsymbol\\eta}$",
-         "taylor_ref": "S2: Taylor fraction at $\\hat{\\boldsymbol\\eta}$", "up": "S3: UP mixture"}
+         "taylor_ref": "S2: Taylor fraction at $\\hat{\\boldsymbol\\eta}$", "up": "S3: UP mixture",
+         "peak": "PEAK", "lcb": "LCB"}
 CONVEXIFYING = ["kelly_ref", "taylor_ref", "up"]
+# competitors that are not UI-TSs, with the settings of convexity_peak_lcb_simulation.py: PEAK with c = 0.26 (set
+# there), and the LCB method with AGRAPA bets capped at c = 0.9 (the cap of S1 and S2) on a grid of 1000 nulls
+COMPETITORS = ["peak", "lcb"]
+LCB_C, LCB_BREAKS = 0.9, 1000
 
 def draw(rng, family, mu, n):
     if family == "beta":
@@ -72,13 +82,13 @@ def exp_b(reps, seed=11):
                 if rule != "fixed":
                     row["local_gap"] = lattice_descent(Ls, lat.m, lat.S, (lat.S // 3,) * 3) - val
                 rows.append(row)
-    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "exp_b_uits_K3.csv"), index=False)
+    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "convexity_exp_b_uits_K3.csv"), index=False)
     table_b(df)
     return df
 
 def table_b(df=None):
     if df is None:
-        df = pd.read_csv(os.path.join(RES, "exp_b_uits_K3.csv"))
+        df = pd.read_csv(os.path.join(RES, "convexity_exp_b_uits_K3.csv"))
     rules = ["kelly_ref", "taylor_ref", "up", "fixed", "binary_kelly", "alpha", "agrapa", "grapa"]
     cls = {r: "convexifying" for r in CONVEXIFYING}; cls["fixed"] = "concavifying"
     lines = [r"\begin{tabular}{llrr}", r"\toprule",
@@ -101,24 +111,36 @@ def _f_task(args):
     data = [draw(rng, "beta", m_, n_max) for m_ in mus]
     out = []
     for rule in rules:
-        res = uc.run_uits(data, rule, lat, alpha=alpha, stop=True)
-        tau = res["tau"]
+        if rule in COMPETITORS:
+            tau = competitor_tau(rule, data, alpha)
+        else:
+            tau = uc.run_uits(data, rule, lat, alpha=alpha, stop=True)["tau"]
         out.append(dict(mu=mu, gap=gap, seed=seed, rule=rule,
                         tau=tau if tau is not None else 2 * n_max, censored=tau is None))
     return out
 
+def competitor_tau(rule, data, alpha):
+    """Number of draws until PEAK ("peak") or the LCB method ("lcb") rejects eta_0 = 1/2 with equal stratum weights and
+    round robin starting with stratum 1 (as run_uits does), or None if it does not within the data."""
+    from convexity_peak_lcb_simulation import peak_stopping_time, lcb_stopping_time
+    T_k = selector(data, np.ones(len(data)), Allocations.round_robin, eta=None, lam=None)
+    if rule == "peak":
+        return peak_stopping_time(data, T_k, np.log(1 / alpha))
+    return lcb_stopping_time(data, T_k, alpha, LCB_C, LCB_BREAKS)
+
 def exp_f(reps, seed=41, n_max=1500, alpha=0.05, workers=2):
     """K = 2, w_k = 1/2, eta_0 = 1/2, round robin, Beta strata with means mu -/+ gap/2:
-    expected number of draws until the UI-TS (running maximum inside) reaches 1/alpha."""
+    expected number of draws until each test rejects at level alpha (for the UI-TS, the first time that
+    max_{j <= t} min_eta M_j(eta) reaches 1/alpha), with every test run on the same data."""
     from multiprocessing import Pool
-    rules = ["fixed", "kelly_ref", "taylor_ref", "up", "agrapa"]
+    rules = ["fixed", "kelly_ref", "taylor_ref", "up", "agrapa"] + COMPETITORS
     tasks = [(seed + 100000 * i + r, mu, gap, rules, n_max, alpha)
              for i, (mu, gap) in enumerate([(mu, gap) for gap in (0.0, 0.4) for mu in (0.55, 0.60, 0.65, 0.70, 0.75)])
              for r in range(reps)]
     with Pool(workers) as pool:
         rows = [row for chunk in pool.imap_unordered(_f_task, tasks, chunksize=20) for row in chunk]
     df = pd.DataFrame(rows).sort_values(["gap", "mu", "rule", "seed"])
-    df.to_csv(os.path.join(RES, "exp_f_stopping_beta_K2.csv"), index=False)
+    df.to_csv(os.path.join(RES, "convexity_exp_f_stopping_beta_K2.csv"), index=False)
     return df
 
 # -------------------------------------------------------------------------------------- E
@@ -148,7 +170,7 @@ def exp_e(reps, seed=31):
                     obj = uc.log_wealth(x1, e1, rule) + uc.log_wealth(x2, e2, rule)
                     rows.append(dict(mu1=mus[0], mu2=mus[1], n=n, rep=r, rule=rule,
                                      local_min=prominent_local_min(obj), global_at_endpoint=int(np.argmin(obj)) in (0, len(obj) - 1)))
-    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "exp_e_local_minima_K2.csv"), index=False)
+    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "convexity_exp_e_local_minima_K2.csv"), index=False)
     return df
 
 # -------------------------------------------------------------------------------------- G
@@ -202,13 +224,13 @@ def exp_g(reps=5, seed=51, n_k=50):
                 mo = uc.MixtureObjective(xs)
                 row["time_waterfill_up"] = min(timeit.repeat(lambda: uc.waterfill_min(mo, w, 0.5), number=1, repeat=2))
             rows.append(row)
-    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "exp_g_timing.csv"), index=False)
+    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "convexity_exp_g_timing.csv"), index=False)
     table_g(df)
     return df
 
 def table_g(df=None):
     if df is None:
-        df = pd.read_csv(os.path.join(RES, "exp_g_timing.csv"))
+        df = pd.read_csv(os.path.join(RES, "convexity_exp_g_timing.csv"))
     ok = df.status_cvxopt == "optimal"
     lines = [r"\begin{tabular}{rrrrrr}", r"\toprule",
              r" & & \multicolumn{2}{c}{water-filling (ms)} & \multicolumn{2}{c}{interior point, S1/S2}\\",
@@ -267,7 +289,7 @@ def exp_h(reps=500, seed=61, n_max=5000, alpha=0.05):
                     tau = _grapa_tsm_tau(x[:2000], 0.5, thr)
                     rows.append(dict(mu=mu, delta=delta, design="unstratified", rule="kelly_ref", rep=r,
                                      tau=tau if tau else 2000, censored=tau is None))
-    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "exp_h_two_point.csv"), index=False)
+    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "convexity_exp_h_two_point.csv"), index=False)
     return df
 
 # -------------------------------------------------------------------------------------- I
@@ -325,16 +347,16 @@ def exp_i(reps=300, seed=71, n_max=1500, workers=2):
              for j, name in enumerate(DESIGNS_I) for r in range(reps)]
     with Pool(workers) as pool:
         rows = [row for chunk in pool.imap_unordered(_i_task, tasks, chunksize=10) for row in chunk]
-    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "exp_i_selection.csv"), index=False)
+    df = pd.DataFrame(rows); df.to_csv(os.path.join(RES, "convexity_exp_i_selection.csv"), index=False)
     pd.DataFrame([dict(design=k, p_star=v[0], rate_oracle=v[1], rate_round_robin=v[2]) for k, v in oracle.items()]
-                 ).to_csv(os.path.join(RES, "exp_i_oracle.csv"), index=False)
+                 ).to_csv(os.path.join(RES, "convexity_exp_i_oracle.csv"), index=False)
     table_i(df)
     return df
 
 def table_i(df=None):
     if df is None:
-        df = pd.read_csv(os.path.join(RES, "exp_i_selection.csv"))
-    orc = pd.read_csv(os.path.join(RES, "exp_i_oracle.csv")).set_index("design")
+        df = pd.read_csv(os.path.join(RES, "convexity_exp_i_selection.csv"))
+    orc = pd.read_csv(os.path.join(RES, "convexity_exp_i_oracle.csv")).set_index("design")
     sels = [("round_robin", "round robin"), ("greedy", "greedy"), ("oracle", "oracle")]
     lines = [r"\begin{tabular}{llrrrrrr}", r"\toprule",
              r" & & \multicolumn{3}{c}{expected draws} & \multicolumn{3}{c}{share of draws from stratum 1}\\",
@@ -358,7 +380,7 @@ def table_i(df=None):
 # -------------------------------------------------------------------------------------- numbers
 def write_numbers():
     """Key numbers quoted in the text, as LaTeX macros in tables/numbers.tex."""
-    r = lambda f: pd.read_csv(os.path.join(RES, f))
+    r = lambda f: pd.read_csv(os.path.join(RES, "convexity_" + f))
     B, E, F, G, H, I = (r("exp_b_uits_K3.csv"), r("exp_e_local_minima_K2.csv"), r("exp_f_stopping_beta_K2.csv"),
                         r("exp_g_timing.csv"), r("exp_h_two_point.csv"), r("exp_i_selection.csv"))
     orc = r("exp_i_oracle.csv").set_index("design")
@@ -391,6 +413,9 @@ def write_numbers():
         "ffixedcens": f"{100 * F[(F.gap == 0.0) & (F.mu == 0.60) & (F.rule == 'fixed')].censored.mean():.0f}\\%",
         "ffixedgapcens": f"{100 * F[(F.gap == 0.4) & (F.mu == 0.60) & (F.rule == 'fixed')].censored.mean():.0f}\\%",
         "fsonebest": int((fm.drop(columns="fixed").idxmin(axis=1) == "kelly_ref").sum()), "fndesigns": len(fm),
+        **{f"f{name}vskelly{end}": f"{fn(ratio(rule, 'kelly_ref')):.1f}" for name, rule in [("peak", "peak"), ("lcb", "lcb")]
+           for end, fn in [("min", np.min), ("max", np.max)]},
+        "fcensmax": f"{100 * F[F.rule != 'fixed'].groupby(['gap', 'mu', 'rule']).censored.mean().max():.1f}\\%",
         "timeKmax": int(G.K.max()), "timeNmax": int(G[G.K == G.K.max()].n_total.iloc[0]),
         "timewfKmax": f"{1000 * g.loc[G.K.max(), 'time_waterfill']:.0f}",
         "timewfKhundred": f"{1000 * g.loc[100, 'time_waterfill']:.0f}",
@@ -417,7 +442,7 @@ def write_numbers():
         **{f"pstar{j}": f"{orc.loc[name, 'p_star']:.2f}" for j, name in zip("ABC", DESIGNS_I)},
     }
     with open(os.path.join(TAB, "numbers.tex"), "w") as fh:
-        fh.write("% generated by code/simulations.py -- do not edit by hand\n")
+        fh.write("% generated by Code/convexity_simulations.py -- do not edit by hand\n")
         for k, v in macros.items():
             fh.write(f"\\newcommand{{\\{k}}}{{{v}}}\n")
     return macros
@@ -428,11 +453,13 @@ if __name__ == "__main__":
     ap.add_argument("--reps-f", type=int, default=1000); ap.add_argument("--reps-g", type=int, default=5)
     ap.add_argument("--reps-h", type=int, default=500); ap.add_argument("--reps-i", type=int, default=300)
     ap.add_argument("--only", default="befghi")
+    ap.add_argument("--workers", type=int, default=2, help="processes for experiments F and I")
     a = ap.parse_args()
-    for key, fn, reps in [("b", exp_b, a.reps_b), ("e", exp_e, a.reps_e), ("f", exp_f, a.reps_f),
-                          ("g", exp_g, a.reps_g), ("h", exp_h, a.reps_h), ("i", exp_i, a.reps_i)]:
+    parallel = dict(workers=a.workers)
+    for key, fn, reps, kw in [("b", exp_b, a.reps_b, {}), ("e", exp_e, a.reps_e, {}), ("f", exp_f, a.reps_f, parallel),
+                              ("g", exp_g, a.reps_g, {}), ("h", exp_h, a.reps_h, {}), ("i", exp_i, a.reps_i, parallel)]:
         if key in a.only:
-            t0 = time.time(); fn(reps); print(f"experiment {key.upper()} done in {time.time() - t0:.0f}s", flush=True)
+            t0 = time.time(); fn(reps, **kw); print(f"experiment {key.upper()} done in {time.time() - t0:.0f}s", flush=True)
     try:
         print(write_numbers())
     except (FileNotFoundError, KeyError) as err:

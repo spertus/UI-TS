@@ -1,0 +1,49 @@
+\begin{table}[t]
+  \centering\small
+  \caption{Expected number of draws until rejecting $H_0\colon\sum_k w_k\mu_k\le1/2$ at level $\alpha=5\%$, for $K$
+  strata with equal weights $w_k=1/K$ and $\mathrm{Beta}(4\mu_k,4(1-\mu_k))$ populations with global mean $\mu$:
+  either every stratum has mean $\mu$, or half the strata have mean $\mu-0.25$ and half $\mu+0.25$.
+  Draws are with replacement and strata are sampled by round robin; every method sees the same data, and there are
+  100 replications per design.  S1 and S2: the UI-TS with the null-free Kelly and AGRAPA fractions at
+  the previous minimizing null (capped at $0.9$, with a burn-in of two draws per stratum), minimized over the null by
+  water-filling.  PEAK: the average of the strata's PEAK capital processes \citep{cho2024peeking} with $c=0.26$,
+  minimized exactly over the composite null.  LCB: betting lower confidence bounds in each stratum with AGRAPA bets
+  at the \v{S}id\'ak-corrected level $1-(1-\alpha)^{1/K}$, combined as $\sum_k w_k\mathrm{LCB}_k$.  Runs are
+  capped at $K\lceil 20{,}000/K\rceil$ draws; $>$20{,}000 means that no replication rejected within the cap,
+  and no other run reached it.  Standard errors are at most 9\% of the mean (median
+  2\%).  With $\mu=1/2$ (the null true), $K\in\{2,10,100\}$
+  and a cap of 2{,}000 draws, S1 and S2 rejected in at most 3\% of replications,
+  and PEAK and LCB in none.}
+  \label{tab:peak_lcb}
+  \begin{tabular}{rrrrrrrrrr}
+  \toprule
+   & & \multicolumn{4}{c}{equal stratum means} & \multicolumn{4}{c}{stratum means $\mu\mp0.25$}\\
+  \cmidrule(lr){3-6}\cmidrule(lr){7-10}
+  $\mu$ & $K$ & S1 & S2 & PEAK & LCB & S1 & S2 & PEAK & LCB\\
+  \midrule
+  0.55 & 2 & 181 & 179 & 794 & 407 & 136 & 132 & 773 & 296\\
+   & 4 & 225 & 203 & 1{,}590 & 1{,}002 & 131 & 126 & 1{,}439 & 620\\
+   & 6 & 187 & 211 & 2{,}291 & 1{,}571 & 154 & 143 & 2{,}214 & 1{,}050\\
+   & 10 & 265 & 239 & 3{,}850 & 2{,}829 & 208 & 196 & 3{,}739 & 1{,}928\\
+   & 100 & 1{,}190 & 1{,}167 & $>$20{,}000 & $>$20{,}000 & 810 & 841 & $>$20{,}000 & $>$20{,}000\\
+  \addlinespace
+  0.60 & 2 & 44 & 48 & 202 & 100 & 41 & 44 & 200 & 84\\
+   & 4 & 46 & 57 & 379 & 209 & 47 & 54 & 402 & 194\\
+   & 6 & 44 & 72 & 591 & 355 & 50 & 61 & 564 & 302\\
+   & 10 & 53 & 102 & 986 & 648 & 61 & 82 & 972 & 579\\
+   & 100 & 296 & 730 & 9{,}801 & 9{,}008 & 288 & 568 & 9{,}559 & 7{,}925\\
+  \addlinespace
+  0.65 & 2 & 23 & 25 & 94 & 48 & 25 & 27 & 92 & 48\\
+   & 4 & 25 & 37 & 185 & 108 & 29 & 36 & 185 & 110\\
+   & 6 & 27 & 48 & 270 & 173 & 33 & 44 & 267 & 175\\
+   & 10 & 36 & 72 & 463 & 326 & 39 & 62 & 451 & 324\\
+   & 100 & 250 & 605 & 4{,}601 & 4{,}532 & 242 & 437 & 4{,}496 & 4{,}557\\
+  \addlinespace
+  0.70 & 2 & 15 & 18 & 56 & 33 & 18 & 20 & 54 & 33\\
+   & 4 & 19 & 29 & 114 & 78 & 22 & 28 & 110 & 78\\
+   & 6 & 22 & 36 & 167 & 122 & 25 & 36 & 166 & 126\\
+   & 10 & 29 & 52 & 273 & 220 & 31 & 50 & 273 & 230\\
+   & 100 & 203 & 265 & 2{,}736 & 3{,}103 & 207 & 252 & 2{,}688 & 3{,}213\\
+  \bottomrule
+  \end{tabular}
+\end{table}
